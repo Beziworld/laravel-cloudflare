@@ -1,0 +1,89 @@
+{
+    "name": "beziworld/laravel-cloudflare",
+    "description": "Laravel client for the Cloudflare API v4: zones, DNS records, cache purge, SSL/TLS, rulesets, IP access rules, Workers routes, Turnstile validation and trusted proxy IP ranges.",
+    "keywords": [
+        "laravel",
+        "cloudflare",
+        "dns",
+        "cdn",
+        "turnstile",
+        "cache-purge",
+        "trusted-proxies",
+        "api-client"
+    ],
+    "homepage": "https://github.com/beziworld/laravel-cloudflare",
+    "license": "MIT",
+    "type": "library",
+    "authors": [
+        {
+            "name": "Kamil Ćwiertnia",
+            "email": "biuro@beziworld.eu",
+            "homepage": "https://beziworld.eu",
+            "role": "Maintainer"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/beziworld/laravel-cloudflare/issues",
+        "source": "https://github.com/beziworld/laravel-cloudflare"
+    },
+    "require": {
+        "php": "^8.3",
+        "ext-json": "*",
+        "guzzlehttp/guzzle": "^7.8",
+        "illuminate/contracts": "^12.0|^13.0",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/cache": "^12.0|^13.0",
+        "illuminate/console": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
+        "illuminate/validation": "^12.0|^13.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.18",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^3.7|^4.0",
+        "pestphp/pest-plugin-laravel": "^3.0|^4.0",
+        "phpstan/phpstan-strict-rules": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Beziworld\\Cloudflare\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Beziworld\\Cloudflare\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "pest",
+        "test-coverage": "pest --coverage --min=80",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "format": "pint",
+        "lint": "pint --test",
+        "ci": [
+            "@lint",
+            "@analyse",
+            "@test"
+        ]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Beziworld\\Cloudflare\\CloudflareServiceProvider"
+            ],
+            "aliases": {
+                "Cloudflare": "Beziworld\\Cloudflare\\Facades\\Cloudflare",
+                "Turnstile": "Beziworld\\Cloudflare\\Facades\\Turnstile"
+            }
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
