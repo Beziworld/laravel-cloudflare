@@ -130,6 +130,37 @@ Cloudflare::using(['token' => decrypt($klient->cloudflare_token), 'zone_id' => $
     ->cache()->purgeEverything();
 ```
 
+## Testy w aplikacji
+
+`Cloudflare::fake()` podmienia odpowiedzi Cloudflare na przygotowane dla każdego skonfigurowanego połączenia (oraz
+Turnstile Siteverify), więc w testach działa prawdziwy klient i obiekty danych, bez połączenia z siecią. Asercje
+widzą tylko zapytania wysłane do Cloudflare.
+
+```php
+use Beziworld\Cloudflare\Facades\Cloudflare;
+
+Cloudflare::fake();                                                  // strefy, rekordy DNS, purge, weryfikacja tokenu, IP
+Cloudflare::fake(['user/tokens/verify' => ['status' => 'disabled']]); // nadpisanie dowolnego endpointu (pole "result")
+
+Cloudflare::assertCachePurged();
+Cloudflare::assertDnsRecordCreated(fn (array $body) => $body['name'] === 'shop');
+Cloudflare::assertSentCount(2);
+Cloudflare::assertNothingSent();
+```
+
+## Niezawodność i diagnostyka
+
+- **Ponawianie:** zapytania odczytu (GET i HEAD) są ponawiane po błędach połączenia, HTTP 429 i 5xx z rosnącym
+  opóźnieniem (`CLOUDFLARE_RETRY_ATTEMPTS=3`, `CLOUDFLARE_RETRY_SLEEP=200` ms, `1` wyłącza; połączenie może mieć
+  własną tablicę `retry`). Zapisy (czyszczenie cache, zmiany DNS, dodanie strefy) nigdy nie są powtarzane
+  automatycznie, bo API nie ma kluczy idempotencji. Tokeny Turnstile nie są weryfikowane ponownie.
+- **Logi:** `CLOUDFLARE_LOG_CHANNEL` wskazuje kanał logów, do którego trafia metoda, URL, status i czas każdego
+  zapytania. Treść, nagłówki i dane dostępowe nigdy nie są logowane.
+- **Sprawdzenie połączenia:** `php artisan cloudflare:ping [połączenie]` weryfikuje dane dostępowe zapytaniem tylko
+  do odczytu (`GET /user/tokens/verify` dla tokenu, `GET /user` dla Global API Key).
+- **About:** `php artisan about` pokazuje liczbę połączeń, domyślne połączenie, obecność jego danych dostępowych
+  i klucza Turnstile oraz kanał logów.
+
 ## Wyjątki
 
 Wszystkie dziedziczą po `CloudflareException`:
@@ -137,7 +168,7 @@ Wszystkie dziedziczą po `CloudflareException`:
 | Wyjątek | Kiedy |
 |---|---|
 | `AuthenticationException` | Błędny, źle sformatowany lub niewystarczający token albo klucz (HTTP 401, kody 1000, 6003, 9103, 10000, ...), bez ponowień |
-| `RateLimitException` | HTTP 429; `retryAfter()` zwraca sugerowany czas oczekiwania |
+| `RateLimitException` | HTTP 429; `retryAfter()` zwraca sugerowany czas oczekiwania; odczyty są najpierw ponawiane, zapisy nigdy |
 | `ApiException` | `"success": false`, nieoczekiwana odpowiedź lub błąd połączenia (`errors()`, `hasErrorCode()`, `payload()`) |
 | `InvalidConfiguration` | Nieznane połączenie, brak tokenu, ID konta, strefy lub klucza Turnstile, nieznana nazwa strefy |
 

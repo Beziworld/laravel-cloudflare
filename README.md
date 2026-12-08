@@ -194,6 +194,40 @@ Cloudflare::using(['token' => decrypt($customer->cloudflare_token), 'zone_id' =>
     ->cache()->purgeEverything();
 ```
 
+## Testing your application
+
+`Cloudflare::fake()` replaces Cloudflare responses with canned ones for every configured connection (and Turnstile
+Siteverify), so the real client and data objects run in your tests without network access. Assertions see only
+requests sent to Cloudflare.
+
+```php
+use Beziworld\Cloudflare\Facades\Cloudflare;
+
+Cloudflare::fake();                                                  // zones, DNS records, purge, token verify, IPs
+Cloudflare::fake(['user/tokens/verify' => ['status' => 'disabled']]); // override any endpoint (the "result" member)
+
+$this->post('/admin/deploy');
+
+Cloudflare::assertCachePurged();                                    // optionally a zone ID and a body callback
+Cloudflare::assertDnsRecordCreated(fn (array $body) => $body['name'] === 'shop');
+Cloudflare::assertSent(fn (Illuminate\Http\Client\Request $request) => $request->method() === 'GET');
+Cloudflare::assertSentCount(2);
+Cloudflare::assertNothingSent();
+```
+
+## Reliability and diagnostics
+
+- **Retries:** read requests (GET and HEAD) are retried after connection errors, HTTP 429 and 5xx responses with an
+  exponential delay (`CLOUDFLARE_RETRY_ATTEMPTS=3`, `CLOUDFLARE_RETRY_SLEEP=200` ms, `1` disables it; a connection
+  may set its own `retry` array). Writes (cache purges, DNS changes, zone creation) are never repeated
+  automatically, because the API offers no idempotency keys. Turnstile tokens are never re-validated.
+- **Logging:** set `CLOUDFLARE_LOG_CHANNEL` to a log channel to record the method, URL, status and duration of every
+  request. Bodies, headers and credentials are never logged.
+- **Health check:** `php artisan cloudflare:ping [connection]` verifies the credentials with a read-only request
+  (`GET /user/tokens/verify` for tokens, `GET /user` for the Global API Key).
+- **About:** `php artisan about` shows the number of connections, the default one, whether its credentials and the
+  Turnstile secret are set, and the log channel.
+
 ## Exceptions
 
 All exceptions extend `CloudflareException`:
@@ -201,7 +235,7 @@ All exceptions extend `CloudflareException`:
 | Exception | When |
 |---|---|
 | `AuthenticationException` | Invalid, malformed or insufficient token or key (HTTP 401, codes 1000, 6003, 9103, 10000, ...). Never retried. |
-| `RateLimitException` | HTTP 429; `retryAfter()` returns the suggested delay. Never retried automatically. |
+| `RateLimitException` | HTTP 429; `retryAfter()` returns the suggested delay. Thrown after the read retries are exhausted; writes are never retried. |
 | `ApiException` | `"success": false`, unexpected response or transport error (`errors()`, `hasErrorCode()`, `operation()`, `httpStatus()`, `payload()`) |
 | `InvalidConfiguration` | Unknown connection, missing credentials, account ID, zone or Turnstile secret, unknown zone name |
 

@@ -28,6 +28,31 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Retries and logging
+    |--------------------------------------------------------------------------
+    |
+    | Read requests (GET and HEAD) are retried after connection errors, HTTP
+    | 429 and 5xx responses with an exponential delay (attempts is the total
+    | number of tries, 1 disables retrying). Writes such as cache purges or
+    | DNS changes are never repeated automatically. A connection may override
+    | "retry" with its own array.
+    |
+    | Set a log channel to record the method, URL, status and duration of
+    | every request. Bodies, headers and credentials are never logged.
+    |
+    */
+
+    'retry' => [
+        'attempts' => (int) env('CLOUDFLARE_RETRY_ATTEMPTS', 3),
+        'sleep' => (int) env('CLOUDFLARE_RETRY_SLEEP', 200),
+    ],
+
+    'log' => [
+        'channel' => env('CLOUDFLARE_LOG_CHANNEL'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Connections (Cloudflare accounts)
     |--------------------------------------------------------------------------
     |

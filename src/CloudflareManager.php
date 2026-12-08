@@ -8,6 +8,7 @@ use BadMethodCallException;
 use Beziworld\Cloudflare\Exceptions\InvalidConfiguration;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Psr\Log\LoggerInterface;
 
 /**
  * Resolves Cloudflare clients for any number of accounts.
@@ -15,9 +16,10 @@ use Illuminate\Http\Client\Factory as HttpFactory;
  * Named connections (each with its own API token, default account and
  * zone) are defined in config/cloudflare.php in the same way as database
  * connections; "base_url", "timeout" and "connect_timeout" outside
- * "connections" are shared defaults. Clients for credentials stored at
- * runtime, for example per customer in the database, are created with
- * using(). Calls made directly on the manager go to the default connection.
+ * "connections" are shared defaults, as are "retry" and the optional
+ * request logger. Clients for credentials stored at runtime, for example
+ * per customer in the database, are created with using(). Calls made
+ * directly on the manager go to the default connection.
  *
  * @mixin CloudflareClient
  */
@@ -26,7 +28,7 @@ class CloudflareManager
     /**
      * Top-level options inherited by every connection.
      */
-    private const array SHARED_KEYS = ['base_url', 'timeout', 'connect_timeout'];
+    private const array SHARED_KEYS = ['base_url', 'timeout', 'connect_timeout', 'retry'];
 
     /** @var array<string, CloudflareClient> */
     private array $clients = [];
@@ -34,6 +36,7 @@ class CloudflareManager
     public function __construct(
         private readonly Config $config,
         private readonly HttpFactory $http,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     /**
@@ -57,7 +60,7 @@ class CloudflareManager
     {
         $config = $config instanceof ConnectionConfig ? $config : ConnectionConfig::fromArray($name, self::merge($this->shared(), $config));
 
-        return new CloudflareClient(new Connection($this->http, $config));
+        return new CloudflareClient(new Connection($this->http, $config, $this->logger));
     }
 
     public function defaultConnection(): string
@@ -115,7 +118,7 @@ class CloudflareManager
             throw InvalidConfiguration::unknownConnection($name);
         }
 
-        return new CloudflareClient(new Connection($this->http, ConnectionConfig::fromArray($name, self::merge($this->shared(), $config))));
+        return new CloudflareClient(new Connection($this->http, ConnectionConfig::fromArray($name, self::merge($this->shared(), $config)), $this->logger));
     }
 
     /**

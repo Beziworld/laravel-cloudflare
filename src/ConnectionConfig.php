@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Beziworld\Cloudflare;
 
 use Beziworld\Cloudflare\Exceptions\InvalidConfiguration;
+use Beziworld\Cloudflare\Support\RetryPolicy;
 
 /**
  * Validated, immutable settings of a single Cloudflare account connection.
@@ -28,10 +29,12 @@ final readonly class ConnectionConfig
         public string $baseUrl = self::BASE_URL,
         public int $timeout = 30,
         public int $connectTimeout = 10,
+        public int $retryAttempts = 3,
+        public int $retrySleep = 200,
     ) {}
 
     /**
-     * @param array<string, mixed> $config Keys: token or email and key, account_id, zone_id, base_url, timeout, connect_timeout.
+     * @param array<string, mixed> $config Keys: token or email and key, account_id, zone_id, base_url, timeout, connect_timeout, retry.
      *
      * @throws InvalidConfiguration When no credentials are configured.
      */
@@ -55,6 +58,8 @@ final readonly class ConnectionConfig
             baseUrl: rtrim(self::string($config['base_url'] ?? null) ?? self::BASE_URL, '/'),
             timeout: self::positiveInt($config['timeout'] ?? null, 30),
             connectTimeout: self::positiveInt($config['connect_timeout'] ?? null, 10),
+            retryAttempts: self::positiveInt(data_get($config, 'retry.attempts'), 3),
+            retrySleep: self::positiveInt(data_get($config, 'retry.sleep'), 200),
         );
     }
 
@@ -70,6 +75,11 @@ final readonly class ConnectionConfig
         }
 
         return ['X-Auth-Email' => (string) $this->email, 'X-Auth-Key' => (string) $this->key];
+    }
+
+    public function retryPolicy(): RetryPolicy
+    {
+        return new RetryPolicy($this->retryAttempts, $this->retrySleep);
     }
 
     private static function string(mixed $value): ?string

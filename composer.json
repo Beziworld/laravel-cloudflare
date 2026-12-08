@@ -35,7 +35,8 @@
         "illuminate/cache": "^12.0|^13.0",
         "illuminate/console": "^12.0|^13.0",
         "illuminate/support": "^12.0|^13.0",
-        "illuminate/validation": "^12.0|^13.0"
+        "illuminate/validation": "^12.0|^13.0",
+        "psr/log": "^2.0|^3.0"
     },
     "require-dev": {
         "larastan/larastan": "^3.0",

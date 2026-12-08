@@ -8,11 +8,13 @@ use Beziworld\Cloudflare\Exceptions\ApiException;
 use Beziworld\Cloudflare\Exceptions\AuthenticationException;
 use Beziworld\Cloudflare\Exceptions\InvalidConfiguration;
 use Beziworld\Cloudflare\Exceptions\RateLimitException;
+use Beziworld\Cloudflare\Support\HttpLogger;
 use Beziworld\Cloudflare\Support\Values;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Psr\Log\LoggerInterface;
 
 /**
  * HTTP transport for the Cloudflare API v4.
@@ -20,8 +22,8 @@ use Illuminate\Http\Client\Response;
  * Every JSON response uses the envelope {success, errors, messages, result,
  * result_info}; "success": false becomes an ApiException, rejected
  * credentials an AuthenticationException and HTTP 429 a RateLimitException.
- * Requests are never retried automatically, so a failed write is never sent
- * twice.
+ * Only reads (GET and HEAD) are retried after transient failures; writes are
+ * never repeated automatically, so a failed write is never sent twice.
  */
 class Connection
 {
@@ -36,6 +38,7 @@ class Connection
     public function __construct(
         private readonly HttpFactory $http,
         private readonly ConnectionConfig $config,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     public function config(): ConnectionConfig
@@ -106,7 +109,7 @@ class Connection
             $options['json'] = $data === [] ? new \stdClass() : $data;
         }
 
-        return $this->envelope($operation, $this->dispatch($operation, fn(PendingRequest $request): Response => $request->send($method, $path, $options)));
+        return $this->envelope($operation, $this->dispatch($operation, $method, fn(PendingRequest $request): Response => $request->send($method, $path, $options)));
     }
 
     /**
@@ -154,7 +157,7 @@ class Connection
         $method = strtoupper($method);
         [$path, $operation] = $this->path($method, $path);
 
-        $response = $this->dispatch($operation, fn(PendingRequest $request): Response => $request->send($method, $path, $query === [] ? [] : ['query' => $query]));
+        $response = $this->dispatch($operation, $method, fn(PendingRequest $request): Response => $request->send($method, $path, $query === [] ? [] : ['query' => $query]));
 
         if ($response->failed()) {
             $this->envelope($operation, $response);
@@ -172,7 +175,7 @@ class Connection
     {
         [$path, $operation] = $this->path('POST', $path);
 
-        $response = $this->dispatch($operation, function (PendingRequest $request) use ($path, $field, $contents, $filename, $fields): Response {
+        $response = $this->dispatch($operation, 'POST', function (PendingRequest $request) use ($path, $field, $contents, $filename, $fields): Response {
             $request = $request->attach($field, $contents, $filename);
 
             return $request->post($path, array_map(static fn(bool|float|int|string $item): string => is_bool($item) ? ($item ? 'true' : 'false') : (string) $item, $fields));
@@ -184,10 +187,17 @@ class Connection
     /**
      * @param callable(PendingRequest): Response $send
      */
-    private function dispatch(string $operation, callable $send): Response
+    private function dispatch(string $operation, string $method, callable $send): Response
     {
+        $request = $this->request();
+
+        // Cloudflare offers no idempotency keys, so only reads are safe to repeat after a transient failure.
+        if (in_array($method, ['GET', 'HEAD'], true)) {
+            $request = $this->config->retryPolicy()->apply($request);
+        }
+
         try {
-            return $send($this->request());
+            return $send($request);
         } catch (ConnectionException $exception) {
             throw ApiException::transport($operation, $exception);
         }
@@ -279,8 +289,13 @@ class Connection
 
     private function request(): PendingRequest
     {
-        return $this->http
-            ->createPendingRequest()
+        $request = $this->http->createPendingRequest();
+
+        if ($this->logger !== null) {
+            $request->withMiddleware(HttpLogger::middleware($this->logger, 'Cloudflare'));
+        }
+
+        return $request
             ->baseUrl($this->config->baseUrl . '/')
             ->withHeaders($this->config->authHeaders())
             ->acceptJson()
